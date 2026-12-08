@@ -20,6 +20,6 @@ Aplikasi web terintegrasi untuk manajemen inventaris perangkat keselamatan kerja
 
 1. **Clone repository dan install dependensi**
    ```bash
-   git clone [https://github.com/USERNAME_LU/NAMA_REPO.git](https://github.com/USERNAME_LU/NAMA_REPO.git)
+   git clone [https://github.com/USERNAME/NAMA_REPO.git](https://github.com/USERNAME_LU/NAMA_REPO.git)
    cd NAMA_REPO
    npm install
