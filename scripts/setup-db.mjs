@@ -2,37 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import bcrypt from "bcryptjs";
+import nextEnv from "@next/env";
 
 const { Pool } = pg;
+const { loadEnvConfig } = nextEnv;
 
-function loadEnvLocal() {
-  const envPath = path.join(process.cwd(), ".env.local");
-  if (!fs.existsSync(envPath)) return;
-  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    const rawValue = trimmed.slice(idx + 1).trim();
-    const val =
-      rawValue.length >= 2 &&
-      ((rawValue.startsWith('"') && rawValue.endsWith('"')) ||
-        (rawValue.startsWith("'") && rawValue.endsWith("'")))
-        ? rawValue.slice(1, -1)
-        : rawValue;
-    if (!process.env[key]) {
-      process.env[key] = val;
-    }
-  }
+loadEnvConfig(process.cwd());
+
+const connectionString = process.env.DATABASE_URL?.trim();
+if (!connectionString) {
+  throw new Error("DATABASE_URL is required to set up the database.");
 }
-
-loadEnvLocal();
-
-const connectionString =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres:postgres@localhost:5432/she_integrated_system";
 
 const pool = new Pool({ connectionString });
 
