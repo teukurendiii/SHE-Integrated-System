@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { UserManagementPanel } from "@/components/admin/UserManagementPanel";
 
 export default async function AdminUsersPage() {
-  await requirePageUser("admin.users");
+  const user = await requirePageUser("admin.users");
 
   const [users, roles, departments, permissions] = await Promise.all([
     listUsersWithOverrides(),
@@ -23,7 +23,7 @@ export default async function AdminUsersPage() {
     <div>
       <PageHeader
         title="Manajemen User & Override Hak Akses"
-        description="Kelola akun pengguna, role, penugasan departemen, dan izin khusus per user."
+        description="Kelola akun dan izin. SuperUser dapat menetapkan satu atau beberapa departemen untuk PIC Produksi dan PIC SHE."
         actions={
           <Link
             href="/admin"
@@ -39,6 +39,7 @@ export default async function AdminUsersPage() {
         roles={roles}
         departments={departments}
         permissions={permissions}
+        isSuperUser={user.isSuperUser}
       />
     </div>
   );

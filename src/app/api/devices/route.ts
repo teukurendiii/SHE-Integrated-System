@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth";
+import {
+  canAccessDepartment,
+  getDepartmentScope,
+} from "@/lib/department-scope";
 import { query, withTransaction } from "@/lib/db";
 import { listDevices } from "@/lib/queries/devices";
 import { findOrCreateOperationalLocation } from "@/lib/queries/locations";
@@ -22,19 +26,38 @@ export async function GET(request: NextRequest) {
   const departmentId = searchParams.get("departmentId")
     ? Number(searchParams.get("departmentId"))
     : undefined;
+  const departmentScope = getDepartmentScope(auth.user);
+  if (
+    departmentId &&
+    departmentScope !== undefined &&
+    !canAccessDepartment(auth.user, departmentId)
+  ) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke departemen tersebut." },
+      { status: 403 }
+    );
+  }
   const locationId = searchParams.get("locationId")
     ? Number(searchParams.get("locationId"))
     : undefined;
   const status = (searchParams.get("status") || undefined) as
     | DeviceStatus
     | undefined;
+  const needsInspectionPeriod =
+    searchParams.get("needsInspectionPeriod") || undefined;
 
   const devices = await listDevices({
     q,
     categoryId,
     departmentId,
+    departmentIds: departmentScope,
     locationId,
     status,
+    missingInspectionPeriod:
+      needsInspectionPeriod &&
+      /^\d{4}-(0[1-9]|1[0-2])$/.test(needsInspectionPeriod)
+        ? needsInspectionPeriod
+        : undefined,
   });
 
   return NextResponse.json({ devices });
@@ -55,6 +78,13 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    if (!canAccessDepartment(auth.user, data.departmentId)) {
+      return NextResponse.json(
+        { error: "Anda tidak dapat menambahkan device di departemen lain." },
+        { status: 403 }
+      );
+    }
+
     const categories = await getDeviceCategories(false);
     const category = categories.find((c) => c.id === data.categoryId);
     if (!category) {

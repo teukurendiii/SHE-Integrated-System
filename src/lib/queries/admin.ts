@@ -112,6 +112,16 @@ export async function listUsersWithOverrides(): Promise<UserAdminItem[]> {
      FROM user_permission_overrides uo
      JOIN permissions p ON p.id = uo.permission_id`
   );
+  const departmentScopesRes = await query<{
+    user_id: number;
+    department_id: number;
+    department_name: string;
+  }>(
+    `SELECT uds.user_id, uds.department_id, d.name AS department_name
+     FROM user_department_scopes uds
+     JOIN departments d ON d.id = uds.department_id
+     ORDER BY d.name`
+  );
 
   const overridesByUser = new Map<
     number,
@@ -121,6 +131,16 @@ export async function listUsersWithOverrides(): Promise<UserAdminItem[]> {
       effect: "ALLOW" | "DENY";
     }>
   >();
+  const departmentScopesByUser = new Map<
+    number,
+    Array<{ id: number; name: string }>
+  >();
+
+  for (const row of departmentScopesRes.rows) {
+    const assigned = departmentScopesByUser.get(row.user_id) || [];
+    assigned.push({ id: row.department_id, name: row.department_name });
+    departmentScopesByUser.set(row.user_id, assigned);
+  }
 
   for (const row of overridesRes.rows) {
     const arr = overridesByUser.get(row.user_id) || [];
@@ -132,17 +152,23 @@ export async function listUsersWithOverrides(): Promise<UserAdminItem[]> {
     overridesByUser.set(row.user_id, arr);
   }
 
-  return usersRes.rows.map((u) => ({
-    id: u.id,
-    username: u.username,
-    fullName: u.full_name,
-    email: u.email,
-    roleId: u.role_id,
-    roleCode: u.role_code,
-    roleName: u.role_name,
-    departmentId: u.department_id,
-    departmentName: u.department_name,
-    isActive: u.is_active,
-    overrides: overridesByUser.get(u.id) || [],
-  }));
+  return usersRes.rows.map((u) => {
+    const assigned = departmentScopesByUser.get(u.id) || [];
+
+    return {
+      id: u.id,
+      username: u.username,
+      fullName: u.full_name,
+      email: u.email,
+      roleId: u.role_id,
+      roleCode: u.role_code,
+      roleName: u.role_name,
+      departmentId: u.department_id,
+      departmentName: u.department_name,
+      departmentIds: assigned.map((scope) => scope.id),
+      departmentNames: assigned.map((scope) => scope.name),
+      isActive: u.is_active,
+      overrides: overridesByUser.get(u.id) || [],
+    };
+  });
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
+import { getDepartmentScope } from "@/lib/department-scope";
 
 const verifySchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"]),
@@ -49,11 +50,12 @@ export async function POST(
       const insRes = await client.query<{
         id: number;
         device_id: number;
+        department_id_snapshot: number;
         inspector_id: number;
         requires_double_check: boolean;
         status: string;
       }>(
-        `SELECT id, device_id, inspector_id, requires_double_check, status
+        `SELECT id, device_id, department_id_snapshot, inspector_id, requires_double_check, status
          FROM inspections
          WHERE id = $1
          FOR UPDATE`,
@@ -63,6 +65,17 @@ export async function POST(
       const ins = insRes.rows[0];
       if (!ins) {
         return { error: "Data pengecekan tidak ditemukan.", httpStatus: 404 };
+      }
+
+      const departmentScope = getDepartmentScope(auth.user);
+      if (
+        departmentScope !== undefined &&
+        !departmentScope.includes(ins.department_id_snapshot)
+      ) {
+        return {
+          error: "Anda tidak memiliki akses untuk memverifikasi departemen ini.",
+          httpStatus: 403,
+        };
       }
 
       if (!ins.requires_double_check) {

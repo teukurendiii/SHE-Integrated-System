@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth";
+import {
+  canAccessDepartment,
+  getDepartmentScope,
+} from "@/lib/department-scope";
 import { query, withTransaction } from "@/lib/db";
 import { getDeviceById } from "@/lib/queries/devices";
 import { findOrCreateOperationalLocation } from "@/lib/queries/locations";
@@ -22,8 +26,15 @@ export async function GET(
     return NextResponse.json({ error: "ID device tidak valid" }, { status: 400 });
   }
 
-  const device = await getDeviceById(deviceId);
+  const departmentScope = getDepartmentScope(auth.user);
+  const device = await getDeviceById(deviceId, departmentScope);
   if (!device) {
+    if (departmentScope !== undefined) {
+      return NextResponse.json(
+        { error: "Anda tidak memiliki akses ke departemen device ini." },
+        { status: 403 }
+      );
+    }
     return NextResponse.json({ error: "Device tidak ditemukan" }, { status: 404 });
   }
 
@@ -44,8 +55,15 @@ export async function PATCH(
   }
 
   try {
-    const existing = await getDeviceById(deviceId);
+    const departmentScope = getDepartmentScope(auth.user);
+    const existing = await getDeviceById(deviceId, departmentScope);
     if (!existing) {
+      if (departmentScope !== undefined) {
+        return NextResponse.json(
+          { error: "Anda tidak memiliki akses ke departemen device ini." },
+          { status: 403 }
+        );
+      }
       return NextResponse.json({ error: "Device tidak ditemukan" }, { status: 404 });
     }
 
@@ -59,6 +77,12 @@ export async function PATCH(
     }
 
     const data = parsed.data;
+    if (!canAccessDepartment(auth.user, data.departmentId)) {
+      return NextResponse.json(
+        { error: "Anda tidak dapat memindahkan device ke departemen lain." },
+        { status: 403 }
+      );
+    }
     const categories = await getDeviceCategories(false);
     const category = categories.find((c) => c.id === data.categoryId);
     if (!category) {
@@ -165,8 +189,15 @@ export async function DELETE(
     return NextResponse.json({ error: "ID device tidak valid" }, { status: 400 });
   }
 
-  const existing = await getDeviceById(deviceId);
+  const departmentScope = getDepartmentScope(auth.user);
+  const existing = await getDeviceById(deviceId, departmentScope);
   if (!existing) {
+    if (departmentScope !== undefined) {
+      return NextResponse.json(
+        { error: "Anda tidak memiliki akses ke departemen device ini." },
+        { status: 403 }
+      );
+    }
     return NextResponse.json({ error: "Device tidak ditemukan" }, { status: 404 });
   }
 

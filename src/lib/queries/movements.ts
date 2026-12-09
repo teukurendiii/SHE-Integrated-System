@@ -21,9 +21,14 @@ export interface ActiveReplacementItem {
   swappedAt: string;
 }
 
-export async function listActiveTempReplacements(): Promise<
-  ActiveReplacementItem[]
-> {
+export async function listActiveTempReplacements(
+  departmentIds?: number[]
+): Promise<ActiveReplacementItem[]> {
+  const scopeSql =
+    departmentIds === undefined
+      ? ""
+      : `WHERE spare.current_department_id = ANY($1::int[])
+         AND old.current_department_id = ANY($1::int[])`;
   const res = await query<{
     spare_id: number;
     spare_code: string;
@@ -57,7 +62,9 @@ export async function listActiveTempReplacements(): Promise<
      JOIN locations ocl ON ocl.id = old.current_location_id
      JOIN locations pl ON pl.id = spare.current_location_id
      JOIN departments pd ON pd.id = spare.current_department_id
-     ORDER BY spare.updated_at DESC`
+     ${scopeSql}
+     ORDER BY spare.updated_at DESC`,
+    departmentIds === undefined ? [] : [departmentIds]
   );
 
   return res.rows.map((r) => ({
@@ -80,6 +87,7 @@ export async function listMovements(filters: {
   q?: string;
   deviceId?: number;
   movementType?: string;
+  departmentIds?: number[];
   limit?: number;
 } = {}): Promise<DeviceMovementItem[]> {
   const conditions: string[] = [];
@@ -102,6 +110,15 @@ export async function listMovements(filters: {
     const idx = params.length;
     conditions.push(
       `(d.device_code ILIKE $${idx} OR COALESCE(rd.device_code, '') ILIKE $${idx} OR m.reason ILIKE $${idx} OR tl.name ILIKE $${idx})`
+    );
+  }
+
+  if (filters.departmentIds !== undefined) {
+    params.push(filters.departmentIds);
+    const idx = params.length;
+    conditions.push(`d.current_department_id = ANY($${idx}::int[])`);
+    conditions.push(
+      `(m.related_device_id IS NULL OR rd.current_department_id = ANY($${idx}::int[]))`
     );
   }
 

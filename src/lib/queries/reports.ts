@@ -43,8 +43,47 @@ export interface MonitoringReportData {
   categoryOptions: Array<{ id: number; code: string; name: string }>;
 }
 
+export interface ProductionPicDashboardData {
+  totalDevices: number;
+  inspectedDevices: number;
+  uninspectedDevices: number;
+}
+
 interface MonitoringReportRow {
   report: MonitoringReportData;
+}
+
+export async function getProductionPicDashboard(
+  departmentIds: number[],
+  period: string
+): Promise<ProductionPicDashboardData> {
+  const result = await query<ProductionPicDashboardData>(
+    `SELECT
+       COUNT(*)::int AS "totalDevices",
+       COUNT(*) FILTER (
+         WHERE EXISTS (
+           SELECT 1
+           FROM inspections i
+           WHERE i.device_id = d.id
+             AND i.inspection_period = $2
+             AND i.status <> 'REJECTED'
+         )
+       )::int AS "inspectedDevices",
+       COUNT(*) FILTER (
+         WHERE NOT EXISTS (
+           SELECT 1
+           FROM inspections i
+           WHERE i.device_id = d.id
+             AND i.inspection_period = $2
+             AND i.status <> 'REJECTED'
+         )
+       )::int AS "uninspectedDevices"
+     FROM devices d
+     WHERE d.current_department_id = ANY($1::int[])
+       AND d.status <> 'SCRAPPED'`,
+    [departmentIds, period]
+  );
+  return result.rows[0];
 }
 
 export function parseMonitoringFilters(params: {
@@ -73,7 +112,8 @@ export function parseMonitoringFilters(params: {
 }
 
 export async function getMonitoringReport(
-  filters: MonitoringFilters
+  filters: MonitoringFilters,
+  departmentIds?: number[]
 ): Promise<MonitoringReportData> {
   const result = await query<MonitoringReportRow>(
     `WITH filtered_devices AS (
@@ -96,6 +136,7 @@ export async function getMonitoringReport(
        JOIN locations loc ON loc.id = d.current_location_id
        WHERE ($2::int IS NULL OR d.current_department_id = $2)
          AND ($3::int IS NULL OR d.category_id = $3)
+         AND ($4::int[] IS NULL OR d.current_department_id = ANY($4::int[]))
      ),
      latest_inspections AS (
        SELECT DISTINCT ON (i.device_id)
@@ -213,7 +254,9 @@ export async function getMonitoringReport(
        ),
        'departments', COALESCE(
          (SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY name)
-          FROM departments WHERE is_active = true),
+          FROM departments
+          WHERE is_active = true
+            AND ($4::int[] IS NULL OR id = ANY($4::int[]))),
          '[]'::jsonb
        ),
        'categoryOptions', COALESCE(
@@ -222,7 +265,12 @@ export async function getMonitoringReport(
          '[]'::jsonb
        )
      ) AS report`,
-    [filters.period, filters.departmentId ?? null, filters.categoryId ?? null]
+    [
+      filters.period,
+      filters.departmentId ?? null,
+      filters.categoryId ?? null,
+      departmentIds ?? null,
+    ]
   );
 
   return result.rows[0].report;

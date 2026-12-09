@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { listInspections } from "@/lib/queries/inspections";
 import { getDepartments, getDeviceCategories } from "@/lib/queries/master";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -22,6 +23,7 @@ export default async function InspectionsPage({
   }>;
 }) {
   const user = await requirePageUser("inspection.view");
+  const departmentScope = getDepartmentScope(user);
   const sp = await searchParams;
 
   const canCreate = hasPermission(user, "inspection.create");
@@ -33,17 +35,22 @@ export default async function InspectionsPage({
 
   const [pendingSheQueue, inspections, categories, departments] =
     await Promise.all([
-      listInspections({ status: "PENDING_SHE_VERIFICATION", limit: 100 }),
+      listInspections({
+        status: "PENDING_SHE_VERIFICATION",
+        departmentIds: departmentScope,
+        limit: 100,
+      }),
       listInspections({
         period: sp.period || undefined,
         status,
         categoryId,
         departmentId,
+        departmentIds: departmentScope,
         q: sp.q || undefined,
         limit: 100,
       }),
       getDeviceCategories(),
-      getDepartments(),
+      getDepartments(true, departmentScope),
     ]);
 
   return (

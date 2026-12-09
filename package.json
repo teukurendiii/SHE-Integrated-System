@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "db:migrate": "node scripts/migrate-db.mjs",
     "db:setup": "node scripts/setup-db.mjs"
   },
   "dependencies": {
