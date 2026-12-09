@@ -5,18 +5,50 @@ const globalForPg = globalThis as unknown as {
 };
 
 function getConnectionString(): string {
-  const url = process.env.DATABASE_URL?.trim();
-  if (url) {
+  const url =
+    process.env.DATABASE_URL?.trim() ||
+    process.env.POSTGRES_URL?.trim() ||
+    process.env.NEON_DATABASE_URL?.trim() ||
+    process.env.DATABASE_URL_UNPOOLED?.trim();
+  if (!url) {
+    return "postgresql://postgres:postgres@localhost:5432/she_integrated_system";
+  }
+
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.searchParams.get("channel_binding") === "require") {
+      parsedUrl.searchParams.delete("channel_binding");
+      return parsedUrl.toString();
+    }
+  } catch {
     return url;
   }
-  return "postgresql://postgres:postgres@localhost:5432/she_integrated_system";
+
+  return url;
+}
+
+export function getMaskedDatabaseHost(): string {
+  try {
+    const hostname = new URL(getConnectionString()).hostname.toLowerCase();
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return hostname;
+    }
+    const labels = hostname.split(".");
+    return labels.length > 1 ? `***.${labels.slice(1).join(".")}` : "***";
+  } catch {
+    return "unknown";
+  }
 }
 
 function createPool(): Pool {
   const connectionString = getConnectionString();
-  const isLocal =
-    connectionString.includes("localhost") ||
-    connectionString.includes("127.0.0.1");
+  let hostname = "";
+  try {
+    hostname = new URL(connectionString).hostname.toLowerCase();
+  } catch {
+    // Keep malformed/non-URL connections on the secure SSL path.
+  }
+  const isLocal = hostname === "localhost" || hostname === "127.0.0.1";
 
   return new Pool({
     connectionString,
