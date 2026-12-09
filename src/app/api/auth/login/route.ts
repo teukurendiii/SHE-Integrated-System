@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { query } from "@/lib/db";
+import { getMaskedDatabaseHost, query } from "@/lib/db";
 import { setSessionCookie } from "@/lib/auth";
 
 const loginSchema = z.object({
@@ -58,9 +58,14 @@ export async function POST(request: Request) {
         ? err.code
         : "UNKNOWN";
     const reason =
-      err instanceof Error ? err.message : "Unknown login service error";
-    console.error("Login error:", { code, message: reason });
-    const diagnostic = `${code}: ${reason}`;
+      typeof err === "object" &&
+      err !== null &&
+      "message" in err &&
+      typeof err.message === "string"
+        ? err.message
+        : "Unknown login service error";
+    console.error("Login error:", err);
+    const diagnostic = `code=${code}, message=${reason}, host=${getMaskedDatabaseHost()}`;
     const withDiagnostic = (message: string) =>
       `${message} (${diagnostic})`;
 
