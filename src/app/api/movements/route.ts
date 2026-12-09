@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth";
-import { withTransaction } from "@/lib/db";
+import { query, withTransaction } from "@/lib/db";
+import { getDepartmentScope } from "@/lib/department-scope";
 import {
   listActiveTempReplacements,
   listMovements,
@@ -54,6 +55,8 @@ const movementRequestSchema = z.discriminatedUnion("actionType", [
   relocateSchema,
 ]);
 
+class DepartmentScopeError extends Error {}
+
 export async function GET(request: NextRequest) {
   const auth = await requireApiUser("movement.view");
   if ("error" in auth) return auth.error;
@@ -64,10 +67,26 @@ export async function GET(request: NextRequest) {
     ? Number(searchParams.get("deviceId"))
     : undefined;
   const movementType = searchParams.get("movementType") || undefined;
+  const departmentIds = getDepartmentScope(auth.user);
+  if (deviceId && departmentIds !== undefined) {
+    const device = await query<{ current_department_id: number }>(
+      "SELECT current_department_id FROM devices WHERE id = $1",
+      [deviceId]
+    );
+    if (
+      !device.rows[0] ||
+      !departmentIds.includes(device.rows[0].current_department_id)
+    ) {
+      return NextResponse.json(
+        { error: "Anda tidak memiliki akses ke departemen device ini." },
+        { status: 403 }
+      );
+    }
+  }
 
   const [movements, activeReplacements] = await Promise.all([
-    listMovements({ q, deviceId, movementType }),
-    listActiveTempReplacements(),
+    listMovements({ q, deviceId, movementType, departmentIds }),
+    listActiveTempReplacements(departmentIds),
   ]);
 
   return NextResponse.json({ movements, activeReplacements });
@@ -76,6 +95,17 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser("movement.create");
   if ("error" in auth) return auth.error;
+  const departmentIds = getDepartmentScope(auth.user);
+  const assertDepartmentScope = (departmentId: number) => {
+    if (
+      departmentIds !== undefined &&
+      !departmentIds.includes(departmentId)
+    ) {
+      throw new DepartmentScopeError(
+        "Anda tidak dapat mengakses departemen di luar penugasan Anda."
+      );
+    }
+  };
 
   try {
     const body = await request.json();
@@ -121,6 +151,7 @@ export async function POST(request: NextRequest) {
         );
         const oldDev = oldRes.rows[0];
         if (!oldDev) throw new Error("Unit lama tidak ditemukan.");
+        assertDepartmentScope(oldDev.current_department_id);
 
         const existingReplacement = await client.query<{ device_code: string }>(
           "SELECT device_code FROM devices WHERE replacing_device_id = $1",
@@ -140,6 +171,7 @@ export async function POST(request: NextRequest) {
         ]);
         const targetLoc = targetLocRes.rows[0];
         if (!targetLoc) throw new Error("Lokasi tujuan unit lama tidak valid.");
+        assertDepartmentScope(targetLoc.department_id);
 
         const groupId = crypto.randomUUID();
         const oldMoveType =
@@ -184,15 +216,17 @@ export async function POST(request: NextRequest) {
             id: number;
             device_code: string;
             current_location_id: number;
+            current_department_id: number;
             status: string;
             replacing_device_id: number | null;
           }>(
-            `SELECT id, device_code, current_location_id, status, replacing_device_id
+            `SELECT id, device_code, current_location_id, current_department_id, status, replacing_device_id
              FROM devices WHERE id = $1 FOR UPDATE`,
             [data.replacementDeviceId]
           );
           const repDev = repRes.rows[0];
           if (!repDev) throw new Error("Unit pengganti tidak ditemukan.");
+          assertDepartmentScope(repDev.current_department_id);
           if (repDev.replacing_device_id !== null) {
             throw new Error(
               `Unit ${repDev.device_code} sedang aktif menggantikan unit lain.`
@@ -265,27 +299,31 @@ export async function POST(request: NextRequest) {
         const origRes = await client.query<{
           id: number;
           device_code: string;
+          current_department_id: number;
           home_location_id: number | null;
           current_location_id: number;
         }>(
-          `SELECT id, device_code, home_location_id, current_location_id
+          `SELECT id, device_code, current_department_id, home_location_id, current_location_id
            FROM devices WHERE id = $1 FOR UPDATE`,
           [data.originalDeviceId]
         );
         const origDev = origRes.rows[0];
         if (!origDev) throw new Error("Unit asli tidak ditemukan.");
+        assertDepartmentScope(origDev.current_department_id);
 
         const spareRes = await client.query<{
           id: number;
           device_code: string;
+          current_department_id: number;
           home_location_id: number | null;
           current_location_id: number;
         }>(
-          `SELECT id, device_code, home_location_id, current_location_id
+          `SELECT id, device_code, current_department_id, home_location_id, current_location_id
            FROM devices WHERE replacing_device_id = $1 FOR UPDATE`,
           [origDev.id]
         );
         const spareDev = spareRes.rows[0] || null;
+        if (spareDev) assertDepartmentScope(spareDev.current_department_id);
 
         const restoreLocationId =
           origDev.home_location_id ??
@@ -300,6 +338,7 @@ export async function POST(request: NextRequest) {
         ]);
         const restoreLoc = restoreLocRes.rows[0];
         if (!restoreLoc) throw new Error("Lokasi asal unit tidak valid.");
+        assertDepartmentScope(restoreLoc.department_id);
 
         const groupId = crypto.randomUUID();
 
@@ -350,6 +389,7 @@ export async function POST(request: NextRequest) {
           const spareLoc = spareLocRes.rows[0];
 
           if (spareLoc) {
+            assertDepartmentScope(spareLoc.department_id);
             await client.query(
               `UPDATE devices
                SET
@@ -385,14 +425,16 @@ export async function POST(request: NextRequest) {
         const devRes = await client.query<{
           id: number;
           current_location_id: number;
+          current_department_id: number;
           status: string;
         }>(
-          `SELECT id, current_location_id, status
+          `SELECT id, current_location_id, current_department_id, status
            FROM devices WHERE id = $1 FOR UPDATE`,
           [data.deviceId]
         );
         const dev = devRes.rows[0];
         if (!dev) throw new Error("Unit tidak ditemukan.");
+        assertDepartmentScope(dev.current_department_id);
 
         const targetLocRes = await client.query<{
           id: number;
@@ -402,6 +444,7 @@ export async function POST(request: NextRequest) {
         ]);
         const targetLoc = targetLocRes.rows[0];
         if (!targetLoc) throw new Error("Lokasi tujuan tidak valid.");
+        assertDepartmentScope(targetLoc.department_id);
 
         await client.query(
           `UPDATE devices
@@ -446,6 +489,9 @@ export async function POST(request: NextRequest) {
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : "Gagal mencatat pergerakan unit";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json(
+      { error: message },
+      { status: err instanceof DepartmentScopeError ? 403 : 400 }
+    );
   }
 }

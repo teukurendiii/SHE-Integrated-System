@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { getInspectionById } from "@/lib/queries/inspections";
 import { PageHeader } from "@/components/ui/PageHeader";
 import {
@@ -22,13 +23,14 @@ export default async function InspectionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const user = await requirePageUser("inspection.view");
+  const departmentScope = getDepartmentScope(user);
   const { id } = await params;
   const inspectionId = Number(id);
   if (!Number.isInteger(inspectionId) || inspectionId <= 0) {
     notFound();
   }
 
-  const inspection = await getInspectionById(inspectionId);
+  const inspection = await getInspectionById(inspectionId, departmentScope);
   if (!inspection) {
     notFound();
   }

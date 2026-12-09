@@ -1,5 +1,6 @@
 import { requirePageUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { listDevices } from "@/lib/queries/devices";
 import { getLocations } from "@/lib/queries/master";
 import {
@@ -11,13 +12,14 @@ import { MovementManager } from "@/components/movements/MovementManager";
 
 export default async function MovementsPage() {
   const user = await requirePageUser("movement.view");
+  const departmentIds = getDepartmentScope(user);
   const canCreate = hasPermission(user, "movement.create");
 
   const [devices, locations, movements, activeReplacements] = await Promise.all([
-    listDevices(),
-    getLocations(),
-    listMovements({ limit: 100 }),
-    listActiveTempReplacements(),
+    listDevices({ departmentIds }),
+    getLocations(true, departmentIds),
+    listMovements({ departmentIds, limit: 100 }),
+    listActiveTempReplacements(departmentIds),
   ]);
 
   return (

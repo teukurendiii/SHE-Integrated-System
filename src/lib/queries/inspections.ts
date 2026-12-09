@@ -14,6 +14,7 @@ export interface InspectionFilterParams {
   status?: InspectionStatus | "";
   categoryId?: number;
   departmentId?: number;
+  departmentIds?: number[];
   deviceId?: number;
   q?: string;
   limit?: number;
@@ -167,6 +168,13 @@ export async function listInspections(
     conditions.push(`i.department_id_snapshot = $${params.length}`);
   }
 
+  if (filters.departmentIds !== undefined) {
+    params.push(filters.departmentIds);
+    conditions.push(
+      `i.department_id_snapshot = ANY($${params.length}::int[])`
+    );
+  }
+
   if (filters.deviceId) {
     params.push(filters.deviceId);
     conditions.push(`i.device_id = $${params.length}`);
@@ -197,12 +205,21 @@ export async function listInspections(
 }
 
 export async function getInspectionById(
-  id: number
+  id: number,
+  departmentIds?: number[]
 ): Promise<InspectionDetailItem | null> {
+  const params: unknown[] = [id];
+  let scopeSql = "";
+  if (departmentIds !== undefined) {
+    params.push(departmentIds);
+    scopeSql = `AND i.department_id_snapshot = ANY($${params.length}::int[])`;
+  }
+
   const res = await query<InspectionDbRow>(
     `${INSPECTION_SELECT_SQL}
-     WHERE i.id = $1`,
-    [id]
+     WHERE i.id = $1
+     ${scopeSql}`,
+    params
   );
 
   const row = res.rows[0];

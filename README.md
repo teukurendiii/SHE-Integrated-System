@@ -23,3 +23,18 @@ Aplikasi web terintegrasi untuk manajemen inventaris perangkat keselamatan kerja
    git clone [https://github.com/USERNAME_LU/NAMA_REPO.git](https://github.com/USERNAME_LU/NAMA_REPO.git)
    cd NAMA_REPO
    npm install
+   ```
+
+2. **Jalankan migrasi PostgreSQL**
+   Set `DATABASE_URL` ke database PostgreSQL lokal atau Neon, lalu jalankan:
+   ```bash
+   npm run db:migrate
+   ```
+   Untuk migrasi sekaligus mengisi data awal dan data contoh:
+   ```bash
+   npm run db:setup
+   ```
+   Kedua perintah membaca `DATABASE_URL`; koneksi lokal menggunakan non-SSL dan koneksi cloud menggunakan SSL.
+
+3. **Siapkan Neon melalui SQL Editor**
+   Salin seluruh isi [`db/neon_all_in_one.sql`](./db/neon_all_in_one.sql) ke Neon SQL Editor dan jalankan sebagai satu skrip. File tersebut berisi skema idempoten serta data master dan akun awal `superuser`.

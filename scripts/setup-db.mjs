@@ -1,10 +1,8 @@
-import fs from "node:fs";
-import path from "node:path";
-import pg from "pg";
 import bcrypt from "bcryptjs";
 import nextEnv from "@next/env";
+import { createDatabasePool } from "./db-connection.mjs";
+import { runMigrations } from "./db-migrations.mjs";
 
-const { Pool } = pg;
 const { loadEnvConfig } = nextEnv;
 
 loadEnvConfig(process.cwd());
@@ -14,25 +12,14 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is required to set up the database.");
 }
 
-const pool = new Pool({ connectionString });
+const pool = createDatabasePool(connectionString);
 
 async function main() {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
-    const migrationsDir = path.join(process.cwd(), "db/migrations");
-    const migrations = fs
-      .readdirSync(migrationsDir)
-      .filter((name) => /^\d+_.+\.sql$/.test(name))
-      .sort();
-    for (const migration of migrations) {
-      const migrationSql = fs.readFileSync(
-        path.join(migrationsDir, migration),
-        "utf8"
-      );
-      await client.query(migrationSql);
-    }
+    await runMigrations(client);
 
     // 1. Departments
     const departments = [
@@ -195,6 +182,16 @@ async function main() {
         ]
       );
     }
+
+    await client.query(
+      `INSERT INTO user_department_scopes (user_id, department_id)
+       SELECT u.id, u.department_id
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       WHERE UPPER(r.code) IN ('PIC_PRODUKSI', 'PIC_SHE', 'DEPT_PIC', 'SHE_PIC')
+         AND u.department_id IS NOT NULL
+       ON CONFLICT (user_id, department_id) DO NOTHING`
+    );
 
     const suRow = await client.query("SELECT id FROM users WHERE username = 'superuser'");
     const superuserId = suRow.rows[0].id;

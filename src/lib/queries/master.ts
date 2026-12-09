@@ -8,7 +8,18 @@ import type {
   LocationType,
 } from "@/types";
 
-export async function getDepartments(activeOnly = true): Promise<DepartmentItem[]> {
+export async function getDepartments(
+  activeOnly = true,
+  departmentIds?: number[]
+): Promise<DepartmentItem[]> {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (activeOnly) conditions.push("is_active = true");
+  if (departmentIds !== undefined) {
+    params.push(departmentIds);
+    conditions.push(`id = ANY($${params.length}::int[])`);
+  }
+
   const res = await query<{
     id: number;
     code: string;
@@ -17,8 +28,9 @@ export async function getDepartments(activeOnly = true): Promise<DepartmentItem[
   }>(
     `SELECT id, code, name, is_active
      FROM departments
-     ${activeOnly ? "WHERE is_active = true" : ""}
-     ORDER BY name ASC`
+     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+     ORDER BY name ASC`,
+    params
   );
   return res.rows.map((r) => ({
     id: r.id,
@@ -28,7 +40,18 @@ export async function getDepartments(activeOnly = true): Promise<DepartmentItem[
   }));
 }
 
-export async function getLocations(activeOnly = true): Promise<LocationItem[]> {
+export async function getLocations(
+  activeOnly = true,
+  departmentIds?: number[]
+): Promise<LocationItem[]> {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (activeOnly) conditions.push("l.is_active = true");
+  if (departmentIds !== undefined) {
+    params.push(departmentIds);
+    conditions.push(`l.department_id = ANY($${params.length}::int[])`);
+  }
+
   const res = await query<{
     id: number;
     department_id: number;
@@ -50,8 +73,9 @@ export async function getLocations(activeOnly = true): Promise<LocationItem[]> {
        l.is_active
      FROM locations l
      JOIN departments d ON d.id = l.department_id
-     ${activeOnly ? "WHERE l.is_active = true" : ""}
-     ORDER BY d.name ASC, l.name ASC`
+     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
+     ORDER BY d.name ASC, l.name ASC`,
+    params
   );
 
   return res.rows.map((r) => ({

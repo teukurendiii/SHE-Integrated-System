@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { listDevices } from "@/lib/queries/devices";
 import { listChecklistTemplates } from "@/lib/queries/inspections";
 import { InspectionForm } from "@/components/inspections/InspectionForm";
@@ -29,14 +29,10 @@ export default async function NewInspectionPage({
   const sp = await searchParams;
   const initialDeviceId = sp.deviceId ? Number(sp.deviceId) : undefined;
 
-  const canVerifyShe = hasPermission(user, "inspection.verify_she");
-  const deptFilter =
-    user.departmentId && !user.isSuperUser && !canVerifyShe
-      ? user.departmentId
-      : undefined;
+  const departmentScope = getDepartmentScope(user);
 
   const [devices, templates] = await Promise.all([
-    listDevices({ departmentId: deptFilter }),
+    listDevices({ departmentIds: departmentScope }),
     listChecklistTemplates(),
   ]);
 

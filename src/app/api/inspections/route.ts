@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
+import {
+  canAccessDepartment,
+  getDepartmentScope,
+} from "@/lib/department-scope";
 import { hasPermission } from "@/lib/permissions";
 import { listInspections } from "@/lib/queries/inspections";
 import type { InspectionStatus } from "@/types";
@@ -42,6 +46,17 @@ export async function GET(request: NextRequest) {
   const departmentId = searchParams.get("departmentId")
     ? Number(searchParams.get("departmentId"))
     : undefined;
+  const departmentScope = getDepartmentScope(auth.user);
+  if (
+    departmentId &&
+    departmentScope !== undefined &&
+    !canAccessDepartment(auth.user, departmentId)
+  ) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke departemen tersebut." },
+      { status: 403 }
+    );
+  }
   const deviceId = searchParams.get("deviceId")
     ? Number(searchParams.get("deviceId"))
     : undefined;
@@ -52,6 +67,7 @@ export async function GET(request: NextRequest) {
     status,
     categoryId,
     departmentId,
+    departmentIds: departmentScope,
     deviceId,
     q,
   });
@@ -78,6 +94,7 @@ export async function POST(request: NextRequest) {
 
     const data = parsed.data;
     const canVerifyShe = hasPermission(auth.user, "inspection.verify_she");
+    const departmentScope = getDepartmentScope(auth.user);
 
     const result = await withTransaction(async (client) => {
       const devRes = await client.query<{
@@ -117,8 +134,20 @@ export async function POST(request: NextRequest) {
 
       // PIC Departemen hanya boleh mengecek unit yang berada di departemennya
       if (
+        departmentScope !== undefined &&
+        !departmentScope.includes(dev.current_department_id)
+      ) {
+        return {
+          error:
+            "Anda tidak dapat menginput pengecekan untuk departemen di luar penugasan Anda.",
+          httpStatus: 403,
+        };
+      }
+
+      if (
         auth.user.departmentId &&
         !auth.user.isSuperUser &&
+        departmentScope === undefined &&
         !canVerifyShe &&
         dev.current_department_id !== auth.user.departmentId
       ) {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { listDevices } from "@/lib/queries/devices";
 import {
   getDepartments,
@@ -46,27 +47,36 @@ export default async function DevicesPage({
     departmentId?: string;
     locationId?: string;
     status?: string;
+    needsInspectionPeriod?: string;
   }>;
 }) {
   const user = await requirePageUser("device.view");
   const sp = await searchParams;
+  const departmentScope = getDepartmentScope(user);
 
   const categoryId = sp.categoryId ? Number(sp.categoryId) : undefined;
   const departmentId = sp.departmentId ? Number(sp.departmentId) : undefined;
   const locationId = sp.locationId ? Number(sp.locationId) : undefined;
   const status = (sp.status || "") as DeviceStatus | "";
+  const missingInspectionPeriod =
+    sp.needsInspectionPeriod &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.needsInspectionPeriod)
+      ? sp.needsInspectionPeriod
+      : undefined;
 
   const [devices, categories, departments, locations] = await Promise.all([
     listDevices({
       q: sp.q,
       categoryId,
       departmentId,
+      departmentIds: departmentScope,
       locationId,
       status,
+      missingInspectionPeriod,
     }),
     getDeviceCategories(),
-    getDepartments(),
-    getLocations(),
+    getDepartments(true, departmentScope),
+    getLocations(true, departmentScope),
   ]);
 
   const categoriesById = new Map(categories.map((c) => [c.id, c]));
@@ -89,10 +99,28 @@ export default async function DevicesPage({
         }
       />
 
+      {missingInspectionPeriod && (
+        <div className="mb-4 flex items-center justify-between rounded border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span>
+            Menampilkan unit yang belum diperiksa pada {missingInspectionPeriod}.
+          </span>
+          <Link href="/devices" className="font-semibold underline">
+            Hapus filter
+          </Link>
+        </div>
+      )}
+
       <form
         method="GET"
         className="bg-white border border-slate-300 rounded p-4 mb-5"
       >
+        {missingInspectionPeriod && (
+          <input
+            type="hidden"
+            name="needsInspectionPeriod"
+            value={missingInspectionPeriod}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
           <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-slate-600 mb-1">

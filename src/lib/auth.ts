@@ -4,14 +4,18 @@ import { NextResponse } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 import { query } from "@/lib/db";
 import { hasPermission, resolveUserPermissions } from "@/lib/permissions";
+import { isDepartmentScopedRole } from "@/lib/department-scope";
 import type { PermissionCode, SessionUser } from "@/types";
 
 const SESSION_COOKIE_NAME = "she_session";
+const FALLBACK_SESSION_SECRET =
+  "she-integrated-system-dev-secret-change-in-production";
 
 function getJwtSecret(): Uint8Array {
   const secret =
     process.env.AUTH_SECRET ||
-    "she-integrated-system-dev-secret-change-in-production";
+    process.env.JWT_SECRET ||
+    FALLBACK_SESSION_SECRET;
   return new TextEncoder().encode(secret);
 }
 
@@ -58,55 +62,87 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
 
+  const verified = await jwtVerify(token, getJwtSecret()).catch(() => null);
+  if (!verified) return null;
+
+  const userId = Number(verified.payload.sub);
+  if (!Number.isInteger(userId) || userId <= 0) return null;
+
+  const userRes = await query<UserDbRow>(
+    `SELECT
+       u.id,
+       u.username,
+       u.full_name,
+       u.email,
+       u.role_id,
+       r.code AS role_code,
+       r.name AS role_name,
+       u.department_id,
+       d.name AS department_name,
+       u.is_active
+     FROM users u
+     JOIN roles r ON r.id = u.role_id
+     LEFT JOIN departments d ON d.id = u.department_id
+     WHERE u.id = $1`,
+    [userId]
+  );
+
+  const row = userRes.rows[0];
+  if (!row || !row.is_active) return null;
+
+  const permissions = await resolveUserPermissions(
+    row.id,
+    row.role_id,
+    row.role_code
+  );
+  let departmentIds: number[];
   try {
-    const verified = await jwtVerify(token, getJwtSecret());
-    const userId = Number(verified.payload.sub);
-    if (!Number.isInteger(userId) || userId <= 0) return null;
-
-    const userRes = await query<UserDbRow>(
-      `SELECT
-         u.id,
-         u.username,
-         u.full_name,
-         u.email,
-         u.role_id,
-         r.code AS role_code,
-         r.name AS role_name,
-         u.department_id,
-         d.name AS department_name,
-         u.is_active
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-       LEFT JOIN departments d ON d.id = u.department_id
-       WHERE u.id = $1`,
-      [userId]
+    const departmentScopeRes = await query<{ department_id: number }>(
+      `SELECT department_id
+       FROM user_department_scopes
+       WHERE user_id = $1
+       ORDER BY department_id`,
+      [row.id]
     );
-
-    const row = userRes.rows[0];
-    if (!row || !row.is_active) return null;
-
-    const permissions = await resolveUserPermissions(
-      row.id,
-      row.role_id,
-      row.role_code
+    departmentIds = departmentScopeRes.rows.map(
+      (scope) => scope.department_id
     );
+  } catch (error) {
+    const code =
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      typeof error.code === "string"
+        ? error.code
+        : "";
+    if (code !== "42P01" && code !== "42703") {
+      throw error;
+    }
 
-    return {
-      id: row.id,
-      username: row.username,
-      fullName: row.full_name,
-      email: row.email,
-      roleId: row.role_id,
-      roleCode: row.role_code,
-      roleName: row.role_name,
-      departmentId: row.department_id,
-      departmentName: row.department_name,
-      isSuperUser: row.role_code === "SUPERUSER",
-      permissions,
-    };
-  } catch {
-    return null;
+    console.warn(
+      "Department scope schema is unavailable; using the legacy single-department assignment.",
+      error
+    );
+    departmentIds =
+      isDepartmentScopedRole(row.role_code) && row.department_id !== null
+        ? [row.department_id]
+        : [];
   }
+
+  return {
+    id: row.id,
+    username: row.username,
+    fullName: row.full_name,
+    email: row.email,
+    roleId: row.role_id,
+    roleCode: row.role_code,
+    roleName: row.role_name,
+    departmentId: row.department_id,
+    departmentName: row.department_name,
+    departmentIds,
+    isSuperUser: row.role_code.toUpperCase() === "SUPERUSER",
+    permissions,
+  };
 }
 
 export async function requirePageUser(

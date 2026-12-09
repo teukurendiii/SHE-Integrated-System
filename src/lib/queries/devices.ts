@@ -5,8 +5,10 @@ export interface DeviceFilterParams {
   q?: string;
   categoryId?: number;
   departmentId?: number;
+  departmentIds?: number[];
   locationId?: number;
   status?: DeviceStatus | "";
+  missingInspectionPeriod?: string;
 }
 
 interface DeviceDbRow {
@@ -146,6 +148,11 @@ export async function listDevices(
     conditions.push(`d.current_department_id = $${params.length}`);
   }
 
+  if (filters.departmentIds !== undefined) {
+    params.push(filters.departmentIds);
+    conditions.push(`d.current_department_id = ANY($${params.length}::int[])`);
+  }
+
   if (filters.locationId) {
     params.push(filters.locationId);
     conditions.push(`d.current_location_id = $${params.length}`);
@@ -154,6 +161,20 @@ export async function listDevices(
   if (filters.status) {
     params.push(filters.status);
     conditions.push(`d.status = $${params.length}`);
+  }
+
+  if (filters.missingInspectionPeriod) {
+    params.push(filters.missingInspectionPeriod);
+    conditions.push(
+      `NOT EXISTS (
+         SELECT 1
+         FROM inspections i
+         WHERE i.device_id = d.id
+           AND i.inspection_period = $${params.length}
+           AND i.status <> 'REJECTED'
+       )`
+    );
+    conditions.push("d.status <> 'SCRAPPED'");
   }
 
   const whereSql =
@@ -170,12 +191,21 @@ export async function listDevices(
 }
 
 export async function getDeviceById(
-  id: number
+  id: number,
+  departmentIds?: number[]
 ): Promise<DeviceListItem | null> {
+  const params: unknown[] = [id];
+  let scopeSql = "";
+  if (departmentIds !== undefined) {
+    params.push(departmentIds);
+    scopeSql = `AND d.current_department_id = ANY($${params.length}::int[])`;
+  }
+
   const res = await query<DeviceDbRow>(
     `${DEVICE_SELECT_SQL}
-     WHERE d.id = $1`,
-    [id]
+     WHERE d.id = $1
+     ${scopeSql}`,
+    params
   );
   if (!res.rows[0]) return null;
   return mapDeviceRow(res.rows[0]);

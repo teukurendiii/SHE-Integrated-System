@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ReportActions } from "@/components/reports/ReportActions";
 import { getMonitoringReport, type MonitoringFilters } from "@/lib/queries/reports";
+import { getDepartmentScope } from "@/lib/department-scope";
 import type { SessionUser } from "@/types";
 
 function buildFilterUrl(filters: MonitoringFilters): string {
@@ -50,7 +51,8 @@ export async function MonitoringReport({
   title: string;
   description: string;
 }) {
-  const report = await getMonitoringReport(filters);
+  const departmentIds = getDepartmentScope(user);
+  const report = await getMonitoringReport(filters, departmentIds);
   const csvUrl = user.isSuperUser || user.permissions.includes("report.export")
     ? `/api/reports/export${buildFilterUrl(filters)}`
     : null;

@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/auth";
+import {
+  canAccessDepartment,
+  getDepartmentScope,
+} from "@/lib/department-scope";
 import { getMonitoringReport, parseMonitoringFilters } from "@/lib/queries/reports";
 
 function escapeCsv(value: string | number): string {
@@ -20,7 +24,18 @@ export async function GET(request: NextRequest) {
     departmentId: params.get("departmentId") ?? undefined,
     categoryId: params.get("categoryId") ?? undefined,
   });
-  const report = await getMonitoringReport(filters);
+  const departmentScope = getDepartmentScope(auth.user);
+  if (
+    filters.departmentId &&
+    departmentScope !== undefined &&
+    !canAccessDepartment(auth.user, filters.departmentId)
+  ) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke departemen tersebut." },
+      { status: 403 }
+    );
+  }
+  const report = await getMonitoringReport(filters, departmentScope);
   const rows = [
     [
       "Periode",

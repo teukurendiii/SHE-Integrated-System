@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
+import { getDepartmentScope } from "@/lib/department-scope";
 import { getDeviceById } from "@/lib/queries/devices";
 import { listInspections } from "@/lib/queries/inspections";
 import {
@@ -22,6 +23,7 @@ export default async function DeviceDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const user = await requirePageUser("device.view");
+  const departmentScope = getDepartmentScope(user);
   const { id } = await params;
   const deviceId = Number(id);
   if (!Number.isInteger(deviceId) || deviceId <= 0) {
@@ -30,12 +32,16 @@ export default async function DeviceDetailPage({
 
   const [device, categories, departments, locations, movements, inspections] =
     await Promise.all([
-      getDeviceById(deviceId),
+      getDeviceById(deviceId, departmentScope),
       getDeviceCategories(false),
-      getDepartments(false),
-      getLocations(false),
-      listMovements({ deviceId, limit: 50 }),
-      listInspections({ deviceId, limit: 20 }),
+      getDepartments(false, departmentScope),
+      getLocations(false, departmentScope),
+      listMovements({ deviceId, departmentIds: departmentScope, limit: 50 }),
+      listInspections({
+        deviceId,
+        departmentIds: departmentScope,
+        limit: 20,
+      }),
     ]);
 
   if (!device) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
+import { getDepartmentScope } from "@/lib/department-scope";
 import {
   getDepartments,
   getDeviceCategories,
@@ -8,12 +9,13 @@ import {
 import { DeviceForm } from "@/components/devices/DeviceForm";
 
 export default async function NewDevicePage() {
-  await requirePageUser("device.create");
+  const user = await requirePageUser("device.create");
+  const departmentScope = getDepartmentScope(user);
 
   const [categories, departments, locations] = await Promise.all([
     getDeviceCategories(),
-    getDepartments(),
-    getLocations(),
+    getDepartments(true, departmentScope),
+    getLocations(true, departmentScope),
   ]);
 
   return (

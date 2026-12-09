@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isDepartmentScopedRole } from "@/lib/department-scope";
 import type {
   DepartmentItem,
   PermissionItem,
@@ -14,6 +15,7 @@ interface UserManagementPanelProps {
   roles: RoleItem[];
   departments: DepartmentItem[];
   permissions: PermissionItem[];
+  isSuperUser: boolean;
 }
 
 type OverrideEffect = "ALLOW" | "DENY" | "INHERIT";
@@ -23,6 +25,7 @@ export function UserManagementPanel({
   roles,
   departments,
   permissions,
+  isSuperUser,
 }: UserManagementPanelProps) {
   const router = useRouter();
   const [message, setMessage] = useState<{
@@ -35,8 +38,13 @@ export function UserManagementPanel({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [roleId, setRoleId] = useState<number>(roles[0]?.id ?? 0);
+  const [roleId, setRoleId] = useState<number>(
+    roles.find((role) => isSuperUser || !isDepartmentScopedRole(role.code))?.id ??
+      roles[0]?.id ??
+      0
+  );
   const [departmentId, setDepartmentId] = useState<string>("");
+  const [departmentIds, setDepartmentIds] = useState<number[]>([]);
   const [creating, setCreating] = useState(false);
 
   // State edit user & override permission
@@ -45,6 +53,7 @@ export function UserManagementPanel({
   const [editEmail, setEditEmail] = useState("");
   const [editRoleId, setEditRoleId] = useState<number>(0);
   const [editDeptId, setEditDeptId] = useState<string>("");
+  const [editDepartmentIds, setEditDepartmentIds] = useState<number[]>([]);
   const [editIsActive, setEditIsActive] = useState<boolean>(true);
   const [editPassword, setEditPassword] = useState("");
   const [editOverrides, setEditOverrides] = useState<
@@ -58,6 +67,7 @@ export function UserManagementPanel({
     setEditEmail(u.email || "");
     setEditRoleId(u.roleId);
     setEditDeptId(u.departmentId ? String(u.departmentId) : "");
+    setEditDepartmentIds(u.departmentIds);
     setEditIsActive(u.isActive);
     setEditPassword("");
 
@@ -75,6 +85,18 @@ export function UserManagementPanel({
     setMessage(null);
     setCreating(true);
     try {
+      const selectedRole = roles.find((role) => role.id === roleId);
+      const scopedRole = selectedRole
+        ? isDepartmentScopedRole(selectedRole.code)
+        : false;
+      if (scopedRole && departmentIds.length === 0) {
+        setMessage({
+          type: "error",
+          text: "Pilih minimal satu departemen untuk role PIC.",
+        });
+        return;
+      }
+
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -84,7 +106,12 @@ export function UserManagementPanel({
           email: email || null,
           password,
           roleId,
-          departmentId: departmentId ? Number(departmentId) : null,
+          departmentId: scopedRole
+            ? departmentIds[0] ?? null
+            : departmentId
+              ? Number(departmentId)
+              : null,
+          ...(isSuperUser && scopedRole ? { departmentIds } : {}),
         }),
       });
       const data = await res.json();
@@ -99,6 +126,7 @@ export function UserManagementPanel({
       setFullName("");
       setEmail("");
       setPassword("");
+      setDepartmentIds([]);
       setMessage({ type: "success", text: "User baru berhasil ditambahkan." });
       router.refresh();
     } catch {
@@ -119,6 +147,14 @@ export function UserManagementPanel({
         permissionId: p.id,
         effect: editOverrides[p.id] || "INHERIT",
       }));
+      const scopedRole = isDepartmentScopedRole(editRole?.code || "");
+      if (isSuperUser && scopedRole && editDepartmentIds.length === 0) {
+        setMessage({
+          type: "error",
+          text: "Pilih minimal satu departemen untuk role PIC.",
+        });
+        return;
+      }
 
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
@@ -128,7 +164,16 @@ export function UserManagementPanel({
           fullName: editFullName,
           email: editEmail || null,
           roleId: editRoleId,
-          departmentId: editDeptId ? Number(editDeptId) : null,
+          departmentId: scopedRole
+            ? isSuperUser
+              ? editDepartmentIds[0] ?? (editDeptId ? Number(editDeptId) : null)
+              : editingUser.departmentId
+            : editDeptId
+              ? Number(editDeptId)
+              : null,
+          ...(isSuperUser && scopedRole
+            ? { departmentIds: editDepartmentIds }
+            : {}),
           isActive: editIsActive,
           newPassword: editPassword || undefined,
           overrides: overridesPayload,
@@ -156,6 +201,7 @@ export function UserManagementPanel({
   }
 
   const editRole = roles.find((r) => r.id === editRoleId);
+  const createRole = roles.find((r) => r.id === roleId);
 
   return (
     <div className="space-y-6">
@@ -216,10 +262,20 @@ export function UserManagementPanel({
               <select
                 value={editRoleId}
                 onChange={(e) => setEditRoleId(Number(e.target.value))}
+                disabled={
+                  !isSuperUser &&
+                  isDepartmentScopedRole(editingUser.roleCode)
+                }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
               >
                 {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
+                  <option
+                    key={r.id}
+                    value={r.id}
+                    disabled={
+                      !isSuperUser && isDepartmentScopedRole(r.code)
+                    }
+                  >
                     {r.name} ({r.code})
                   </option>
                 ))}
@@ -227,21 +283,63 @@ export function UserManagementPanel({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-800 mb-1">
-                Departemen
-              </label>
-              <select
-                value={editDeptId}
-                onChange={(e) => setEditDeptId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
-              >
-                <option value="">Tidak Terikat Departemen</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} - {d.name}
-                  </option>
-                ))}
-              </select>
+              {isDepartmentScopedRole(editRole?.code || "") ? (
+                <>
+                  <label className="block text-sm font-medium text-slate-800 mb-1">
+                    Scope Departemen PIC
+                  </label>
+                  {isSuperUser ? (
+                    <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-slate-300 bg-white p-2">
+                      {departments.map((department) => (
+                        <label
+                          key={department.id}
+                          className="flex items-center gap-2 text-sm text-slate-800"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={editDepartmentIds.includes(department.id)}
+                            onChange={(event) =>
+                              setEditDepartmentIds((current) =>
+                                event.target.checked
+                                  ? [...current, department.id]
+                                  : current.filter((id) => id !== department.id)
+                              )
+                            }
+                          />
+                          {department.code} - {department.name}
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-700">
+                      {editingUser.departmentNames.join(", ") ||
+                        editingUser.departmentName ||
+                        "Belum ditetapkan"}
+                      <span className="mt-1 block text-xs text-slate-500">
+                        Scope hanya dapat diubah oleh SuperUser.
+                      </span>
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-medium text-slate-800 mb-1">
+                    Departemen
+                  </label>
+                  <select
+                    value={editDeptId}
+                    onChange={(e) => setEditDeptId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
+                  >
+                    <option value="">Tidak Terikat Departemen</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} - {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
 
             <div>
@@ -410,7 +508,7 @@ export function UserManagementPanel({
                   <td className="px-4 py-2.5 text-slate-800">{u.fullName}</td>
                   <td className="px-4 py-2.5 text-slate-700">{u.roleName}</td>
                   <td className="px-4 py-2.5 text-slate-700">
-                    {u.departmentName || "-"}
+                    {u.departmentNames.join(", ") || u.departmentName || "-"}
                   </td>
                   <td className="px-4 py-2.5 text-xs text-slate-700">
                     {u.overrides.length === 0
@@ -518,28 +616,65 @@ export function UserManagementPanel({
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
             >
               {roles.map((r) => (
-                <option key={r.id} value={r.id}>
+                <option
+                  key={r.id}
+                  value={r.id}
+                  disabled={
+                    !isSuperUser && isDepartmentScopedRole(r.code)
+                  }
+                >
                   {r.name} ({r.code})
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-800 mb-1">
-              Departemen
-            </label>
-            <select
-              value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
-            >
-              <option value="">Tidak Terikat Departemen</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} - {d.name}
-                </option>
-              ))}
-            </select>
+            {isDepartmentScopedRole(createRole?.code || "") ? (
+              <>
+                <label className="block text-sm font-medium text-slate-800 mb-1">
+                  Scope Departemen PIC
+                </label>
+                <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-slate-300 bg-white p-2">
+                  {departments.map((department) => (
+                    <label
+                      key={department.id}
+                      className="flex items-center gap-2 text-sm text-slate-800"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={departmentIds.includes(department.id)}
+                        onChange={(event) =>
+                          setDepartmentIds((current) =>
+                            event.target.checked
+                              ? [...current, department.id]
+                              : current.filter((id) => id !== department.id)
+                          )
+                        }
+                      />
+                      {department.code} - {department.name}
+                    </label>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <label className="block text-sm font-medium text-slate-800 mb-1">
+                  Departemen
+                </label>
+                <select
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded bg-white"
+                >
+                  <option value="">Tidak Terikat Departemen</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} - {d.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         </div>
         <button

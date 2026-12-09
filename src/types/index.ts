@@ -108,6 +108,7 @@ export interface SessionUser {
   roleName: string;
   departmentId: number | null;
   departmentName: string | null;
+  departmentIds: number[];
   isSuperUser: boolean;
   permissions: PermissionCode[];
 }
@@ -238,6 +239,8 @@ export interface UserAdminItem {
   roleName: string;
   departmentId: number | null;
   departmentName: string | null;
+  departmentIds: number[];
+  departmentNames: string[];
   isActive: boolean;
   overrides: Array<{
     permissionId: number;
