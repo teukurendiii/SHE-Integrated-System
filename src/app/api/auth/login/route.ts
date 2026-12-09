@@ -52,17 +52,24 @@ export async function POST(request: Request) {
     await setSessionCookie(user.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("Login error:", err);
     const code =
       typeof err === "object" && err !== null && "code" in err
-        ? String(err.code)
-        : "";
+        && typeof err.code === "string"
+        ? err.code
+        : "UNKNOWN";
+    const reason =
+      err instanceof Error ? err.message : "Unknown login service error";
+    console.error("Login error:", { code, message: reason });
+    const diagnostic = `${code}: ${reason}`;
+    const withDiagnostic = (message: string) =>
+      `${message} (${diagnostic})`;
 
     if (code === "28P01") {
       return NextResponse.json(
         {
-          error:
-            "Kredensial PostgreSQL ditolak. Atur DATABASE_URL di .env.local dengan username dan password database yang benar.",
+          error: withDiagnostic(
+            "Kredensial PostgreSQL ditolak. Periksa username dan password pada DATABASE_URL di environment aplikasi."
+          ),
         },
         { status: 503 }
       );
@@ -71,8 +78,9 @@ export async function POST(request: Request) {
     if (code === "3D000") {
       return NextResponse.json(
         {
-          error:
-            "Database SHE tidak ditemukan. Periksa DATABASE_URL di .env.local dan buat database sebelum menjalankan npm run db:setup.",
+          error: withDiagnostic(
+            "Database SHE tidak ditemukan. Periksa DATABASE_URL dan pastikan database sudah dibuat."
+          ),
         },
         { status: 503 }
       );
@@ -85,8 +93,9 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         {
-          error:
-            "Skema database belum lengkap. Jalankan npm run db:setup menggunakan DATABASE_URL yang benar.",
+          error: withDiagnostic(
+            "Skema database belum lengkap. Jalankan npm run db:setup menggunakan DATABASE_URL yang benar."
+          ),
         },
         { status: 503 }
       );
@@ -100,15 +109,20 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         {
-          error:
-            "PostgreSQL tidak dapat dijangkau. Pastikan server aktif dan DATABASE_URL di .env.local benar.",
+          error: withDiagnostic(
+            "PostgreSQL tidak dapat dijangkau. Pastikan DATABASE_URL benar dan database dapat diakses dari aplikasi."
+          ),
         },
         { status: 503 }
       );
     }
 
     return NextResponse.json(
-      { error: "Terjadi kesalahan pada layanan login. Hubungi administrator." },
+      {
+        error: withDiagnostic(
+          "Terjadi kesalahan pada layanan login. Hubungi administrator."
+        ),
+      },
       { status: 500 }
     );
   }
