@@ -5,18 +5,27 @@ const globalForPg = globalThis as unknown as {
 };
 
 function getConnectionString(): string {
-  return (
-    process.env.DATABASE_URL ||
-    "postgresql://postgres:postgres@localhost:5432/she_integrated_system"
-  );
+  const url = process.env.DATABASE_URL?.trim();
+  if (url) {
+    return url;
+  }
+  return "postgresql://postgres:postgres@localhost:5432/she_integrated_system";
 }
 
-export const pool: Pool =
-  globalForPg.pgPool ??
-  new Pool({
-    connectionString: getConnectionString(),
+function createPool(): Pool {
+  const connectionString = getConnectionString();
+  const isLocal =
+    connectionString.includes("localhost") ||
+    connectionString.includes("127.0.0.1");
+
+  return new Pool({
+    connectionString,
     max: 10,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
   });
+}
+
+export const pool: Pool = globalForPg.pgPool ?? createPool();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPg.pgPool = pool;
